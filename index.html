@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Twirlight works · Jonathan Chien</title>
+<meta name="claude:search" content="An interactive 3D product demo of a 3D-printed table lamp with a lip-balm style twist-up mechanism. Step through it: the five parts laid out, the lamp put together, then turning the outer shade raises the glowing inner shade for night and lowers it again for softer light by day. Switch between the patterned and plain versions; drag to turn the scene.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Jost:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ink: #17181a; --text: #43454a; --muted: #7a7c80; --rule: #d9dbe0; --accent: #c8623d; --paper: #fbfbfa;
+    --display: "Bodoni Moda", Didot, Georgia, serif; --body: "Jost", "Futura", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--text); font-family: var(--body); -webkit-tap-highlight-color: transparent; }
+  #view { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+  header { position: fixed; top: 0; left: 0; right: 0; padding: max(16px, env(safe-area-inset-top)) 20px 0; pointer-events: none;
+           display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  header .kicker { font-size: 12px; letter-spacing: 0.02em; color: var(--muted); transition: color 0.6s; }
+  header h1 { margin: 4px 0 0; font-family: var(--display); font-weight: 400; font-size: clamp(24px, 4.2vw, 40px); line-height: 1.08; color: var(--ink); transition: color 0.6s; }
+  .hint { margin-top: 6px; font-size: 12px; color: var(--muted); transition: color 0.6s; }
+  .versions { pointer-events: auto; display: flex; border: 1px solid var(--rule); border-radius: 999px; background: rgba(255,255,255,0.92); padding: 3px; flex: none; margin-top: 2px; }
+  .versions button { font: 500 13px var(--body); border: 0; background: transparent; color: var(--text); padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+  .versions button.on { background: var(--ink); color: #fff; }
+  body.night header h1 { color: #f4f2ee; } body.night header .kicker, body.night .hint { color: #a9abb2; }
+  .panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); width: min(640px, calc(100% - 24px));
+           background: rgba(255, 255, 255, 0.94); border: 1px solid var(--rule); border-radius: 14px; padding: 16px 18px 14px; backdrop-filter: blur(6px); }
+  .count { font-size: 12px; color: var(--accent); font-weight: 500; letter-spacing: 0.02em; }
+  .panel h2 { margin: 2px 0 6px; font-family: var(--display); font-weight: 400; font-size: 24px; line-height: 1.15; color: var(--ink); }
+  .panel p { margin: 0; font-size: 15px; line-height: 1.5; min-height: 3em; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .dots { display: flex; gap: 5px; flex: 1; flex-wrap: wrap; }
+  .dots button { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 1px solid var(--muted); background: transparent; cursor: pointer; }
+  .dots button.on { background: var(--accent); border-color: var(--accent); }
+  .dots button.done { background: var(--muted); }
+  .btn { font: 500 14px var(--body); padding: 9px 16px; border-radius: 999px; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn:disabled { opacity: 0.3; cursor: default; }
+  .credit { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 11px; line-height: 1.45; color: var(--muted); }
+  .label { position: fixed; left: 0; top: 0; transform: translate(-50%, -100%); font-size: 12px; line-height: 1.2; color: var(--ink); white-space: nowrap;
+           background: rgba(255,255,255,0.9); border: 1px solid var(--rule); border-radius: 999px; padding: 3px 9px; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
+  body.clean header, body.clean .panel, body.clean .label { display: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted); }
+  @media (max-width: 560px) {
+    .panel h2 { font-size: 21px; } .panel p { font-size: 14px; }
+    .versions button { padding: 5px 9px; font-size: 12px; } .label { font-size: 11px; padding: 2px 7px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="loading">Loading…</div>
+<header>
+  <div>
+    <div class="kicker">Twirlight · Jonathan Chien</div>
+    <h1>How Twirlight works</h1>
+    <div class="hint">Drag to turn · pinch or scroll to zoom</div>
+  </div>
+  <div class="versions" id="versions"><button data-v="pattern" class="on">Patterned</button><button data-v="plain">Plain</button></div>
+</header>
+<div id="labels"></div>
+<div class="panel" id="panel">
+  <div class="count" id="count"></div>
+  <h2 id="title"></h2>
+  <p id="text"></p>
+  <div class="row">
+    <div class="dots" id="dots"></div>
+    <button class="btn" id="back">Back</button>
+    <button class="btn primary" id="next">Start</button>
+  </div>
+  <div class="credit">Built from my Rhino and Blender files. The turning follows my Blender animation (five turns raise the inner shade 5 cm), played more slowly. Colours are taken from photos of the prints; the bulb’s place inside is approximate. This page: Claude, from my files.</div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const span = (T, a, b) => ease((T - a) / (b - a));
+
+// ---------- scene (millimetres, y up, the lamp's axis is the y axis) ----------
+const canvas = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+const PAPER = new THREE.Color(0xfbfbfa), NIGHT = new THREE.Color(0x1d1e24);
+scene.background = PAPER.clone();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new THREE.PerspectiveCamera(32, 1, 5, 20000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.minDistance = 60; controls.maxDistance = 2500;
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+const hemi = new THREE.HemisphereLight(0xffffff, 0xd6d7dc, 0.6); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(-300, 700, 420); key.target.position.set(0, 80, 0);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -320, right: 320, top: 320, bottom: -320, near: 50, far: 1800 });
+key.shadow.bias = -0.0003; key.shadow.normalBias = 0.6;
+scene.add(key, key.target);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.16 })); floor.receiveShadow = true;
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+// ---------- materials: colours from photos of the prints ----------
+const M = {
+  body: new THREE.MeshStandardMaterial({ color: 0xebe8e2, roughness: 0.55, transparent: true }),
+  outer: new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: 0.5, emissive: 0xffc9a0, emissiveIntensity: 0 }),
+  blue: new THREE.MeshStandardMaterial({ color: 0x232d86, roughness: 0.45 }),
+  inner: new THREE.MeshStandardMaterial({ color: 0xf3eee6, roughness: 0.35, emissive: 0xffcf94, emissiveIntensity: 0 }),
+  bulb: new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.25, emissive: 0xffd9a6, emissiveIntensity: 0 }),
+  conn: new THREE.MeshStandardMaterial({ color: 0xd8d8d4, roughness: 0.6 }),
+};
+const BODY_COLOUR = { pattern: new THREE.Color(0xebe8e2), plain: new THREE.Color(0xcf3b3e) };
+
+// ---------- parts; each sits in a pivot so it can be moved as a whole ----------
+const pivots = { body: new THREE.Group(), conn: new THREE.Group(), bulb: new THREE.Group(), inner: new THREE.Group(), outer: new THREE.Group() };
+Object.values(pivots).forEach(p => scene.add(p));
+const outerPattern = new THREE.Group(), outerPlain = new THREE.Group();
+pivots.outer.add(outerPattern, outerPlain);
+function addPart(parent, geo, material) {
+  geo.scale(10, 10, 10);                                   // the files are in centimetres
+  const g = toCreasedNormals(geo, Math.PI / 6);
+  const m = new THREE.Mesh(g, material); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+}
+// final places (my reading of the model: the connector's rods sit in the recess at the bottom of the tube,
+// and the bulb screws into its top, with the glass near where my Blender light is)
+const CONN_FINAL = { p: V3(0, 100, 0), q: new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -Math.PI / 2) };
+const BULB_FINAL = { p: V3(0, 151.7, 0), q: new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), Math.PI / 2) };
+const ID = new THREE.Quaternion();
+// laid out on the table for step 1
+const TABLE = {
+  conn: { p: V3(-95, 80, 0), q: CONN_FINAL.q },
+  bulb: { p: V3(-172, 27.8, -12), q: ID },
+  inner: { p: V3(110, -36, 0), q: ID },
+  outer: { p: V3(205, -30, 0), q: ID },
+};
+const FINAL = { conn: CONN_FINAL, bulb: BULB_FINAL, inner: { p: V3(0, 0, 0), q: ID }, outer: { p: V3(0, 0, 0), q: ID } };
+const HOVER_Y = { conn: 300, bulb: 285, inner: 190, outer: 190 };
+
+// ---------- a curved arrow round the outer shade, one for each direction ----------
+function turnArrow(dir) {                                  // dir +1: anticlockwise seen from above (raises), -1: clockwise
+  const g = new THREE.Group(), R = 56, Y = 112, pts = [];
+  for (let i = 0; i <= 40; i++) { const f = THREE.MathUtils.degToRad(-55 + 110 * i / 40); pts.push(V3(R * Math.sin(f), Y, R * Math.cos(f))); }
+  const mat = new THREE.MeshBasicMaterial({ color: 0xc8623d, transparent: true, opacity: 0 });
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 1.5, 10), mat));
+  const end = dir > 0 ? pts[pts.length - 1] : pts[0], prev = dir > 0 ? pts[pts.length - 2] : pts[1];
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(5, 13, 20), mat);
+  cone.position.copy(end); cone.quaternion.setFromUnitVectors(V3(0, 1, 0), end.clone().sub(prev).normalize());
+  g.add(cone); scene.add(g); g.userData.mat = mat; return g;
+}
+const arrowUp = turnArrow(+1), arrowDown = turnArrow(-1);
+
+// ---------- light: a soft halo at the top of the inner shade and a warm pool on the table ----------
+function radial(stops) {
+  const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d");
+  const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, col]) => gr.addColorStop(o, col));
+  x.fillStyle = gr; x.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial([[0, "rgba(255,214,160,1)"], [0.35, "rgba(255,190,130,0.45)"], [1, "rgba(255,170,110,0)"]]),
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+scene.add(halo);
+const pool = new THREE.Mesh(new THREE.PlaneGeometry(640, 640), new THREE.MeshBasicMaterial({ map: radial([[0, "rgba(255,196,140,0.9)"], [0.45, "rgba(255,170,110,0.25)"], [1, "rgba(255,160,100,0)"]]),
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+pool.rotation.x = -Math.PI / 2; pool.position.y = 0.4; scene.add(pool);
+
+// ---------- the timeline (seconds) ----------
+// step 2 puts it together; step 3 turns it up at night; step 4 turns it back down for the day
+const TURNS = 5, RISE = 50;
+const on = (T) => span(T, 10.5, 11.0);
+const night = (T) => span(T, 11.0, 12.2) - span(T, 26.4, 27.6);
+const lift = (T) => RISE * (span(T, 12.4, 26.0) - span(T, 27.8, 41.4));
+const MOVES = { conn: [1.8, 3.0, 3.8], bulb: [3.9, 5.1, 5.9], inner: [6.4, 7.6, 8.4], outer: [8.5, 9.7, 10.5] };   // start, over the base, down in place
+
+function placePart(name, T) {
+  const [t0, t1, t2] = MOVES[name], a = span(T, t0, t1), b = span(T, t1, t2), A = TABLE[name], F = FINAL[name];
+  const hover = V3(0, HOVER_Y[name], 0), p = new THREE.Vector3(), q = new THREE.Quaternion();
+  if (a <= 0) { p.copy(A.p); q.copy(A.q); }
+  else if (b <= 0) {                                       // lift, swing over the base along an arc
+    const c = A.p.clone().lerp(hover, 0.5).add(V3(0, 70, 0));
+    p.copy(A.p).multiplyScalar((1 - a) ** 2).addScaledVector(c, 2 * a * (1 - a)).addScaledVector(hover, a * a);
+    q.slerpQuaternions(A.q, F.q, ease(a * 1.2));
+  } else { p.lerpVectors(hover, F.p, b); q.copy(F.q); }    // and lower it straight down into place
+  pivots[name].position.copy(p); pivots[name].quaternion.copy(q);
+}
+function placeAll(T) {
+  for (const n of ["conn", "bulb", "inner", "outer"]) placePart(n, T);
+  const L = lift(T), k = L / RISE;
+  if (T >= 11) {                                           // turning: anticlockwise from above raises the inner shade
+    pivots.inner.position.set(0, L, 0);
+    pivots.outer.rotation.set(0, TURNS * 2 * Math.PI * k, 0);
+  }
+  const ghost = span(T, 1.6, 2.0) - span(T, 6.0, 6.4);     // see through the base while the connector and bulb go in
+  M.body.opacity = 1 - 0.72 * ghost; M.body.depthWrite = ghost < 0.5;
+  // light and time of day
+  const o = on(T), n = night(T);
+  M.inner.emissiveIntensity = o * (0.3 + 0.8 * n + 1.1 * n * k);
+  M.outer.emissiveIntensity = o * (0.04 + 0.34 * n) * (version === "pattern" ? 1 : 0.75);
+  M.bulb.emissiveIntensity = o * 1.2;
+  scene.background.copy(PAPER).lerp(NIGHT, n);
+  scene.environmentIntensity = 0.6 * (1 - 0.78 * n); hemi.intensity = 0.6 * (1 - 0.7 * n); key.intensity = 2.1 * (1 - 0.85 * n);
+  floor.material.opacity = 0.16 * (1 - 0.6 * n);
+  halo.position.set(0, 196 + L - 12 * (1 - k), 0); halo.scale.setScalar(115 + 75 * k);
+  halo.material.opacity = o * n * (0.22 + 0.33 * k);
+  pool.material.opacity = o * n * (0.2 + 0.45 * k);
+  document.body.classList.toggle("night", n > 0.5);
+  const turning = (T > 12.2 && T < 26.2) ? 1 : 0, back = (T > 27.6 && T < 41.6) ? 1 : 0;
+  arrowUp.userData.mat.opacity += (0.9 * turning - arrowUp.userData.mat.opacity) * 0.12;
+  arrowDown.userData.mat.opacity += (0.9 * back - arrowDown.userData.mat.opacity) * 0.12;
+}
+
+// ---------- labels for the parts on the table ----------
+const LABELS = [["conn", "Bulb connector", 92], ["bulb", "E14 bulb", 40], ["inner", "Inner shade", 222], ["outer", "Outer shade", 218], ["body", "Base", 214]];
+const labelEls = LABELS.map(([, text]) => { const d = document.createElement("div"); d.className = "label"; d.textContent = text; document.getElementById("labels").appendChild(d); return d; });
+function placeLabels(show) {
+  const W = innerWidth, H = innerHeight;
+  LABELS.forEach(([name, , h], i) => {
+    const el = labelEls[i], p = pivots[name].position, v = name === "body" ? V3(0, h, 0) : name === "bulb" ? V3(p.x, h + 22, p.z + 12) : V3(p.x, p.y + h - (name === "conn" ? 80 : 0), p.z);
+    v.project(camera);
+    el.style.left = ((v.x + 1) / 2 * W) + "px"; el.style.top = ((1 - v.y) / 2 * H - 6) + "px";
+    el.style.opacity = show ? 1 : 0;
+  });
+}
+
+// ---------- steps ----------
+const STEPS = [
+  { t: "Twirlight", d: "A table lamp inspired by a lip balm’s twist-up mechanism. Turning the outer shade raises or lowers the inner shade, so the light can be shaped by hand.",
+    T: [11, 11], views: [{ at: 0, tg: [0, 112, 0], dir: [0.35, 0.4, 1], r: 135 }], spin: true },
+  { t: "Five parts", d: "A base, a bulb connector, an E14 bulb, an inner shade and an outer shade. Put together, the lamp is about 100 × 100 × 200 mm.",
+    T: [0, 1.5], views: [{ at: 0, tg: [22, 92, 0], dir: [0.08, 0.42, 1], r: 205, rm: 250 }], labels: true },
+  { t: "Put it together", d: "The connector and the bulb go into the base’s tube. The inner shade slides down over the tube, and the outer shade goes over the inner shade.",
+    T: [1.5, 11], views: [{ at: 0, tg: [22, 120, 0], dir: [0.1, 0.45, 1], r: 245, rm: 270 }, { at: 4.7, tg: [55, 165, 0], dir: [0.2, 0.4, 1], r: 215 }, { at: 9.2, tg: [0, 112, 0], dir: [0.35, 0.4, 1], r: 140 }] },
+  { t: "Twist it up for the night", d: "Turn the outer shade, and like a lip balm the inner shade rises out of the top. More of it glows, and the room gets brighter.",
+    T: [11, 26.2], views: [{ at: 0, tg: [0, 140, 0], dir: [0.3, 0.33, 1], r: 150 }] },
+  { t: "Twist it down for the day", d: "Turn it the other way and the inner shade sinks back in. Lowered, the lamp gives a softer light for the day.",
+    T: [26.2, 41.6], views: [{ at: 0, tg: [0, 130, 0], dir: [-0.3, 0.33, 1], r: 150 }] },
+];
+
+let step = 0, t0 = performance.now(), spin = true, userCam = false, viewIdx = -1, camAnim = null, version = "pattern";
+function frameView() {
+  const H = innerHeight, Wd = innerWidth;
+  const panelH = document.getElementById("panel").offsetHeight + 14, headH = document.querySelector("header").offsetHeight + 6;
+  const narrow = Wd < 560, top = narrow ? headH : 70, availH = Math.max(160, H - panelH - top), cy = top + availH / 2;
+  camera.setViewOffset(Wd, H, 0, H / 2 - cy, Wd, H);
+  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  return Math.min(tv * availH / H, tv * Wd * 0.92 / H);
+}
+function startView(v, instant) {
+  const r = innerWidth < 560 && v.rm ? v.rm : v.r;
+  const tg = V3(...v.tg), pos = V3(...v.dir).normalize().multiplyScalar(r / frameView()).add(tg);
+  if (instant) { camera.position.copy(pos); controls.target.copy(tg); camAnim = null; return; }
+  camAnim = { p0: camera.position.clone(), g0: controls.target.clone(), p1: pos, g1: tg, t: performance.now() };
+}
+function stepTime(now) { const s = STEPS[step]; return Math.min(s.T[1], s.T[0] + (now - t0) / 1000); }
+function goTo(n, instant = false) {
+  step = clamp(n, 0, STEPS.length - 1); t0 = performance.now(); userCam = false; viewIdx = -1; spin = !!STEPS[step].spin;
+  const s = STEPS[step];
+  document.getElementById("count").textContent = step === 0 ? "Twirlight · July – August 2026" : `Step ${String(step).padStart(2, "0")} of ${STEPS.length - 1}`;
+  document.getElementById("title").textContent = s.t;
+  document.getElementById("text").textContent = s.d;
+  document.getElementById("back").disabled = step === 0;
+  document.getElementById("next").textContent = step === 0 ? "Start" : step === STEPS.length - 1 ? "Watch again" : "Next";
+  [...document.getElementById("dots").children].forEach((b, i) => { b.className = i + 1 === step ? "on" : i + 1 < step ? "done" : ""; });
+  arrowUp.userData.mat.opacity = 0; arrowDown.userData.mat.opacity = 0;
+  if (instant) { startView(s.views[0], true); viewIdx = 0; }
+}
+function setVersion(v) {
+  version = v; outerPattern.visible = v === "pattern"; outerPlain.visible = v === "plain";
+  M.body.color.copy(BODY_COLOUR[v]);
+  [...document.getElementById("versions").children].forEach(b => b.classList.toggle("on", b.dataset.v === v));
+}
+function frame(now) {
+  const T = stepTime(now), el = (now - t0) / 1000, s = STEPS[step];
+  if (!userCam) {
+    let vi = 0; s.views.forEach((v, i) => { if (el >= v.at) vi = i; });
+    if (vi !== viewIdx) { viewIdx = vi; startView(s.views[vi]); }
+  }
+  if (camAnim) {
+    const k = ease((now - camAnim.t) / 1400);
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, k); controls.target.lerpVectors(camAnim.g0, camAnim.g1, k);
+    if (k >= 1) camAnim = null;
+  }
+  placeAll(T);
+  controls.autoRotate = spin; controls.autoRotateSpeed = 0.8;
+  controls.update(); renderer.render(scene, camera);
+  placeLabels(!!s.labels);
+}
+function tick(now) { frame(now); requestAnimationFrame(tick); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; frameView(); camera.updateProjectionMatrix(); }
+addEventListener("resize", resize);
+const dots = document.getElementById("dots");
+for (let i = 1; i < STEPS.length; i++) { const b = document.createElement("button"); b.setAttribute("aria-label", `Step ${i}`); b.onclick = () => goTo(i); dots.appendChild(b); }
+document.getElementById("next").onclick = () => goTo(step === STEPS.length - 1 ? 1 : step + 1);
+document.getElementById("back").onclick = () => goTo(step - 1);
+document.getElementById("versions").onclick = (e) => { const v = e.target.dataset?.v; if (v) setVersion(v); };
+addEventListener("keydown", (e) => { if (e.key === "ArrowRight") goTo(step + 1); if (e.key === "ArrowLeft") goTo(step - 1); });
+window.__shot = (n, s, view) => {                  // for checking: draw one moment at once
+  goTo(n, true); t0 = performance.now() - s * 1000;
+  const vs = STEPS[n].views; let vi = 0; vs.forEach((v, i) => { if (s >= v.at) vi = i; }); startView(view || vs[vi], true); viewIdx = vi; if (view) userCam = true;
+  arrowUp.userData.mat.opacity = 0.9 * (n === 3 && s > 1.2 ? 1 : 0); arrowDown.userData.mat.opacity = 0.9 * (n === 4 && s > 1.2 ? 1 : 0);
+  spin = false; frame(performance.now()); return "ok";
+};
+controls.addEventListener("start", () => { spin = false; userCam = true; camAnim = null; });
+
+// ---------- load my models ----------
+const draco = new DRACOLoader(); draco.setDecoderPath("draco/");   // the decoder from three.js 0.170, shipped beside the page
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+const load = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
+const geoOf = (gltf, name) => { let g = null; gltf.scene.traverse(o => { if (o.isMesh && o.name.startsWith(name) && !g) g = o.geometry.clone(); }); if (!g) throw new Error("missing " + name); return g; };
+
+Promise.all([load("models/plain.glb"), load("models/pattern.glb"),
+  document.fonts.load('500 26px "Bodoni Moda"'), document.fonts.load("400 15px Jost"), document.fonts.load("500 14px Jost")]).then(([plain, pattern]) => {
+  addPart(pivots.body, geoOf(plain, "body"), M.body);
+  addPart(pivots.inner, geoOf(plain, "slider"), M.inner);
+  addPart(pivots.bulb, geoOf(plain, "bulb"), M.bulb);
+  addPart(pivots.conn, geoOf(plain, "connector"), M.conn);
+  addPart(outerPlain, geoOf(plain, "rotor_plain"), M.outer);
+  addPart(outerPattern, geoOf(pattern, "rotor_pattern"), M.outer);
+  addPart(outerPattern, geoOf(pattern, "rotor_blue"), M.blue);
+  const q = new URLSearchParams(location.search);
+  setVersion(q.get("v") === "plain" ? "plain" : "pattern");
+  resize(); goTo(0, true); document.getElementById("loading").remove();
+  if (q.has("shot")) {                             // a still: ?shot=step,sec&view=tx,ty,tz,dx,dy,dz,r
+    document.body.classList.add("clean"); resize();
+    const [n, sec] = q.get("shot").split(",").map(Number), v = q.get("view")?.split(",").map(Number);
+    const again = () => { window.__shot(n, sec, v ? { tg: v.slice(0, 3), dir: v.slice(3, 6), r: v[6] } : undefined); requestAnimationFrame(again); };
+    again();
+  } else requestAnimationFrame(tick);
+}).catch(err => { document.getElementById("loading").textContent = "Could not load the page: " + err; });
+</script>
+</body>
+</html>
